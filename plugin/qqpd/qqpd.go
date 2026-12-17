@@ -580,11 +580,13 @@ func (p *QQPDPlugin) Initialize() error {
 
 // ============ 插件接口实现 ============
 
-// SkipServiceFilter 返回是否跳过Service层的关键词过滤
-// 注释掉：让Service层来处理过滤，Service层会根据每个链接的标题进行精确过滤
-// func (p *QQPDPlugin) SkipServiceFilter() bool {
-// 	return true
-// }
+// SkipServiceFilter 返回是否跳过 Service 层的关键词过滤。
+// qqpd 的结果来自 QQ 频道站内搜索，标题里常带空格/标点（如「疾风 劲草」），
+// 与搜索词「疾风劲草」做子串匹配会对不上，Service 层会把整批合法链接过滤掉，
+// 表现为 results 里有、merged_by_type 为空（CASX 只读 merged_by_type → 搜不到）。
+func (p *QQPDPlugin) SkipServiceFilter() bool {
+	return true
+}
 
 // RegisterWebRoutes 注册Web路由
 func (p *QQPDPlugin) RegisterWebRoutes(router *gin.RouterGroup) {

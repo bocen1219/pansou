@@ -1,0 +1,14 @@
+# 自用镜像：用本 fork 的代码替换官方 pansou-web 镜像里的后端二进制，保留前端与 nginx
+FROM golang:1.25-alpine AS builder
+
+RUN apk add --no-cache git ca-certificates tzdata
+
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETARCH=amd64
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -ldflags="-s -w -extldflags '-static'" -o pansou .
+
+FROM ghcr.io/fish2018/pansou-web:latest
+COPY --from=builder /app/pansou /app/pansou

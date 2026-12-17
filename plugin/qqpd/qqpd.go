@@ -1772,7 +1772,10 @@ func (p *QQPDPlugin) extractLinksFromContent(content string) []model.Link {
 		matches := re.FindAllString(content, -1)
 
 		for _, linkURL := range matches {
-			linkURL = strings.TrimRight(linkURL, `),.;"'`)
+			// 链接后面常紧跟 protobuf 的二进制控制字符（如 0x12），一起裁掉
+			linkURL = strings.TrimFunc(linkURL, func(r rune) bool {
+				return r < 0x20 || r == 0x7f || r == ' ' || strings.ContainsRune(`),.;"'】」》，。；`, r)
+			})
 			// 移动分享页的碎片（没有 /w/i/ 的 shareweb 根链）不是有效分享
 			if lp.linkType == "mobile" && strings.Contains(linkURL, "139.com/shareweb") && !strings.Contains(linkURL, "/w/i/") {
 				continue

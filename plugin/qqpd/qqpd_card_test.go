@@ -68,3 +68,14 @@ func TestExtractLinksFromContentDedupesContentAndOri(t *testing.T) {
 	}
 	var _ []model.Link = links
 }
+
+func TestExtractLinksFromContentTrimsControlChars(t *testing.T) {
+	p := &QQPDPlugin{}
+	links := p.extractLinksFromContent("看这个 https://yun.139.com/shareweb/#/w/i/abc123\x12 后面没了")
+	if len(links) != 1 {
+		t.Fatalf("期望 1 条链接，得到 %d: %+v", len(links), links)
+	}
+	if links[0].URL != "https://yun.139.com/shareweb/#/w/i/abc123" {
+		t.Fatalf("链接尾部控制字符未裁掉: %q", links[0].URL)
+	}
+}

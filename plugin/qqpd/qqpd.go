@@ -1,6 +1,7 @@
 package qqpd
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -1646,8 +1647,10 @@ func (p *QQPDPlugin) extractResultInfo(item map[string]interface{}, channelID st
 
 	// 频道资源帖的新格式把真实链接放在 ori_contents（base64 protobuf）里，
 	// content 只剩「[链接] 网页链接」这类占位文本，不解码就整条搜不到。
+	oriText := ""
 	if ori, ok := item["ori_contents"].(string); ok && ori != "" {
-		for _, l := range p.extractLinksFromContent(decodeOriContents(ori)) {
+		oriText = decodeOriContents(ori)
+		for _, l := range p.extractLinksFromContent(oriText) {
 			if !hasLinkURL(links, l.URL) {
 				links = append(links, l)
 			}
@@ -1662,6 +1665,48 @@ func (p *QQPDPlugin) extractResultInfo(item map[string]interface{}, channelID st
 				title = line
 				break
 			}
+		}
+	}
+
+	// 移动云盘 App 口令（/*xxxx:/）→ 真实分享链接；公开口令匿名可换，带缓存
+	klText := content
+	if oriText != "" {
+		klText += "\n" + oriText
+	}
+	if items := extractKoulingItems(klText); len(items) > 0 {
+		if len(items) > klMaxCodes {
+			items = items[:klMaxCodes]
+		}
+		// 一条帖子列了多部片时，只取与搜索词对得上的那条
+		if len(items) > 1 {
+			if kw := klMatchNorm(keyword); kw != "" {
+				matched := make([]klItem, 0, len(items))
+				for _, it := range items {
+					t := klMatchNorm(it.Title)
+					if t != "" && (strings.Contains(t, kw) || strings.Contains(kw, t)) {
+						matched = append(matched, it)
+					}
+				}
+				if len(matched) > 0 {
+					items = matched
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		suffix := ""
+		for _, it := range items {
+			if res, ok := p.resolveKouling(ctx, it.Code, it.CodeType, ""); ok {
+				if res.Suffix != "" {
+					suffix = res.Suffix
+				}
+				if !hasLinkURL(links, res.URL) {
+					links = append(links, model.Link{Type: "mobile", URL: res.URL, Password: res.Password})
+				}
+			}
+		}
+		cancel()
+		if suffix != "" && title != "" && !klHasEpisodeMark(title) {
+			title += suffix
 		}
 	}
 

@@ -79,3 +79,12 @@ func TestExtractLinksFromContentTrimsControlChars(t *testing.T) {
 		t.Fatalf("链接尾部控制字符未裁掉: %q", links[0].URL)
 	}
 }
+
+func TestExtractLinksFromContentStopsAtJSONQuote(t *testing.T) {
+	p := &QQPDPlugin{}
+	content := `href":"https://yun.139.com/shareweb/#/w/i/2zwShkd9cqo1o"},{"type":1}]`
+	links := p.extractLinksFromContent(content)
+	if len(links) != 1 || links[0].URL != "https://yun.139.com/shareweb/#/w/i/2zwShkd9cqo1o" {
+		t.Fatalf("结构化文本里的链接应在引号处截断: %+v", links)
+	}
+}

@@ -1773,6 +1773,12 @@ func (p *QQPDPlugin) extractLinksFromContent(content string) []model.Link {
 
 		for _, linkURL := range matches {
 			// 链接后面常紧跟 protobuf 的二进制控制字符（如 0x12），一起裁掉
+			// 遇见 JSON/protobuf 里的 " < > \ 或控制字符就截断（链接后面紧跟的是结构化文本）
+			if i := strings.IndexFunc(linkURL, func(r rune) bool {
+				return r < 0x20 || r == 0x7f || r == '"' || r == '\'' || r == '<' || r == '>' || r == '\\'
+			}); i >= 0 {
+				linkURL = linkURL[:i]
+			}
 			linkURL = strings.TrimFunc(linkURL, func(r rune) bool {
 				return r < 0x20 || r == 0x7f || r == ' ' || strings.ContainsRune(`),.;"'】」》，。；`, r)
 			})

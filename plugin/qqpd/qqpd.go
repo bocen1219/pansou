@@ -32,6 +32,20 @@ import (
 )
 
 // 插件配置参数（代码内配置）
+
+// cookieValidDays 返回 cookie 有效期（天）。
+// 上游写死 2 天（到期后直接清空 cookie），但 QQ 实际 cookie 往往能用更久，
+// 这里放宽为 7 天并允许用环境变量 QQPD_COOKIE_DAYS 覆盖。
+const defaultCookieDays = 7
+
+func cookieValidDays() int {
+	if v := strings.TrimSpace(os.Getenv("QQPD_COOKIE_DAYS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultCookieDays
+}
 const (
 	MaxConcurrentUsers    = 10    // 最多使用的用户数
 	MaxConcurrentChannels = 50    // 最大并发频道数
@@ -1042,7 +1056,7 @@ func (p *QQPDPlugin) handleCheckLogin(c *gin.Context, hash string) {
 		user.QQMasked = loginResult.QQMasked
 		user.LoginAt = time.Now()
 		// QQ Cookie的实际有效期通常是2天，设置为2天后过期（留一点缓冲时间）
-		user.ExpireAt = time.Now().AddDate(0, 0, 2)
+		user.ExpireAt = time.Now().AddDate(0, 0, cookieValidDays())
 
 		if err := p.saveUser(user); err != nil {
 			respondError(c, "保存失败: "+err.Error())
@@ -1104,7 +1118,7 @@ func (p *QQPDPlugin) handleManualLogin(c *gin.Context, hash string, reqData map[
 	user.QQMasked = qqMasked
 	user.LoginAt = time.Now()
 	// QQ Cookie的实际有效期通常是2天，设置为2天后过期（留一点缓冲时间）
-	user.ExpireAt = time.Now().AddDate(0, 0, 2)
+	user.ExpireAt = time.Now().AddDate(0, 0, cookieValidDays())
 
 	if err := p.saveUser(user); err != nil {
 		respondError(c, "保存失败: "+err.Error())

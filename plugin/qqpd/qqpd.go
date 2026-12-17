@@ -1573,7 +1573,7 @@ func (p *QQPDPlugin) searchSingleChannel(keyword, cookieStr, channelID, guildID 
 		return results, nil
 	}
 	for index, item := range response.Data.UnionResult.GuildFeeds {
-		result := p.extractResultInfo(item, channelID, index)
+		result := p.extractResultInfo(item, channelID, index, keyword)
 		if result.Title != "" && len(result.Links) > 0 {
 			results = append(results, result)
 		}
@@ -1581,8 +1581,41 @@ func (p *QQPDPlugin) searchSingleChannel(keyword, cookieStr, channelID, guildID 
 	return results, nil
 }
 
+// decodeOriContents 解码 QQ 频道卡片消息的 ori_contents（base64 包裹的 protobuf），
+// 真实 URL 藏在解码后的字节串里，按 UTF-8 扫描即可取出。
+func decodeOriContents(ori string) string {
+	ori = strings.TrimSpace(ori)
+	if ori == "" {
+		return ""
+	}
+	ori = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return r
+	}, ori)
+	raw, err := base64.StdEncoding.DecodeString(ori)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(ori, "="))
+		if err != nil {
+			return ""
+		}
+	}
+	return string(raw)
+}
+
+// hasLinkURL 判断链接列表里是否已有同一个 URL
+func hasLinkURL(links []model.Link, u string) bool {
+	for _, l := range links {
+		if l.URL == u {
+			return true
+		}
+	}
+	return false
+}
+
 // extractResultInfo 从搜索结果中提取信息
-func (p *QQPDPlugin) extractResultInfo(item map[string]interface{}, channelID string, index int) model.SearchResult {
+func (p *QQPDPlugin) extractResultInfo(item map[string]interface{}, channelID string, index int, keyword string) model.SearchResult {
 	// 提取标题（去掉"名称："前缀，只取第一行）
 	title, _ := item["title"].(string)
 	if strings.HasPrefix(title, "名称：") {
@@ -1596,6 +1629,27 @@ func (p *QQPDPlugin) extractResultInfo(item map[string]interface{}, channelID st
 	// 从content提取网盘链接（不在插件层过滤，交给Service层处理）
 	content, _ := item["content"].(string)
 	links := p.extractLinksFromContent(content)
+
+	// 频道资源帖的新格式把真实链接放在 ori_contents（base64 protobuf）里，
+	// content 只剩「[链接] 网页链接」这类占位文本，不解码就整条搜不到。
+	if ori, ok := item["ori_contents"].(string); ok && ori != "" {
+		for _, l := range p.extractLinksFromContent(decodeOriContents(ori)) {
+			if !hasLinkURL(links, l.URL) {
+				links = append(links, l)
+			}
+		}
+	}
+
+	// 合集贴：正文里往往列了多部片，标题取命中搜索词的那一行，避免都显示成第一条片名
+	if k := strings.TrimSpace(keyword); k != "" {
+		for _, line := range strings.Split(content, "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && strings.Contains(strings.ToLower(line), strings.ToLower(k)) {
+				title = line
+				break
+			}
+		}
+	}
 
 	// 提取时间戳（从create_time字段）
 	datetime := time.Now() // 默认使用当前时间
@@ -1648,7 +1702,7 @@ func (p *QQPDPlugin) extractLinksFromContent(content string) []model.Link {
 		{`https://cloud\.189\.cn/(?:t|web/share)/[^\s\n]+`, "tianyi"},
 		{`https://(?:115\.com|115cdn\.com)/s/[^\s\n?]+(?:\?password=[a-zA-Z0-9]+)?`, "115"},
 		{`https://(?:123pan\.cn|www\.123912\.com|www\.123684\.com|www\.123685\.com|www\.123592\.com|www\.123pan\.com)/s/[^\s\n]+`, "123"},
-		{`https://caiyun\.(?:139\.com|feixin\.10086\.cn)/[^\s\n]+`, "mobile"},
+		{`https://(?:yun\.139\.com|cloud\.139\.com|pan\.139\.com|caiyun\.139\.com|caiyun\.feixin\.10086\.cn)/[^\s\n]+`, "mobile"},
 		{`https://mypikpak\.com/s/[^\s\n]+`, "pikpak"},
 		{`magnet:\?xt=urn:btih:[^\n]+`, "magnet"},
 		{`ed2k://\|file\|[^\n]+?\|/`, "ed2k"},
@@ -1659,6 +1713,11 @@ func (p *QQPDPlugin) extractLinksFromContent(content string) []model.Link {
 		matches := re.FindAllString(content, -1)
 
 		for _, linkURL := range matches {
+			linkURL = strings.TrimRight(linkURL, `),.;"'`)
+			// 移动分享页的碎片（没有 /w/i/ 的 shareweb 根链）不是有效分享
+			if lp.linkType == "mobile" && strings.Contains(linkURL, "139.com/shareweb") && !strings.Contains(linkURL, "/w/i/") {
+				continue
+			}
 			// 去重检查（同一个URL只保留一次）
 			if seen[linkURL] {
 				continue
